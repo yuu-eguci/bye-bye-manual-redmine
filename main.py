@@ -12,7 +12,7 @@ from redminelib.resources.standard import Issue
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
 
-def _parse_args():
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Redmine に Freee の勤怠データを同期するスクリプト")
 
     parser.add_argument("--url", required=True, help="Redmine の URL")
@@ -21,8 +21,9 @@ def _parse_args():
     parser.add_argument("--time", nargs="+", type=float, required=True, help="Issue ごとの時間分配率 (複数可)")
     parser.add_argument("--activity", type=int, required=True, help="Redmine のアクティビティ ID")
     parser.add_argument("--freee", required=True, help="Freee の CSV ファイルパス")
+    parser.add_argument("--dry-run", action="store_true", help="Redmine へは登録せず、登録予定の内容だけログに出す")
 
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
 def _fetch_user_id(redmine: Redmine) -> int:
@@ -64,7 +65,7 @@ def _get_daily_work_hours(freee_csv_path: str) -> dict[str, float]:
     return daily_work_hours
 
 
-def _get_issues(redmine: Redmine, issue_names: list[str], user_id: int) -> list[Issue]:
+def _get_issues(redmine: Redmine, issue_names: list[str], user_id: int) -> list[Issue] | None:
     issues = []
     for issue_name in issue_names:
         matching_issues = redmine.issue.filter(subject=issue_name, assigned_to_id=user_id)
@@ -75,7 +76,6 @@ def _get_issues(redmine: Redmine, issue_names: list[str], user_id: int) -> list[
             return
         elif len(matching_issues) > 1:
             # 想定外に複数の Issue が見つかった場合
-            # english
             logging.error(f"Issue が複数見つかった。非想定だからやり直して: '{issue_name}'")
             for issue in matching_issues:
                 logging.info(f"Matching: {redmine.url}/issues/{issue.id} : {issue.subject}")
@@ -111,7 +111,7 @@ def main(
         user_id = _fetch_user_id(redmine)
         logging.info(f"User ID 見つかったよ: {user_id}")
     except Exception:
-        logging.exception(f"User ID 取得に失敗。 API key を確認せよ: '{redmine_api_key}'")
+        logging.exception("User ID 取得に失敗。 API key を確認せよ。")
         return
 
     # 見つからん -> メッセージ出して終了。
@@ -135,7 +135,10 @@ def main(
         return
 
     # Issue を取得する。
+    # ひとつでも特定できない issue があれば、何も登録せずに終了。
     issues = _get_issues(redmine, redmine_issue_names, user_id)
+    if issues is None:
+        return
 
     # さて、 issue 1個ずつ、時間を登録していく。
     for issue, ratio in zip(issues, time_distribution):
@@ -180,5 +183,5 @@ if __name__ == "__main__":
         redmine_issue_names=args.issues,
         time_distribution=args.time,
         activity_id=args.activity,
-        dry_run=False,
+        dry_run=args.dry_run,
     )

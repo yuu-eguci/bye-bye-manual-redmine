@@ -39,6 +39,8 @@ pipenv run python fetch_activities.py \
 # これ実行。
 # NOTE: Issue の存在が前提になっているので、事前に作っておくこと。
 #       1年ぶんくらいの作業記録用の issue を作っておくといいかも。
+#       --issues の名前は、自分が担当者の issue の中から題名で探します。
+#       見つからない issue や、複数見つかる issue がひとつでもあれば、何も登録せずに終了します。
 pipenv run python main.py \
     --url $REDMINE_URL \
     --key $REDMINE_API_KEY \
@@ -46,7 +48,26 @@ pipenv run python main.py \
     --time 0.85 0.15 \
     --activity 9 \
     --freee 'path/to/freee.csv'
+
+# --dry-run をつけると、 Redmine へは登録せず、登録予定の内容だけをログに出力します。
+pipenv run python main.py \
+    --url $REDMINE_URL \
+    --key $REDMINE_API_KEY \
+    --issues 'Issue A' 'Issue B' \
+    --time 0.85 0.15 \
+    --activity 9 \
+    --freee 'path/to/freee.csv' \
+    --dry-run
 ```
+
+main.py の動きは次のとおりです。
+
+- Freee の CSV から `日付` 列と `総勤務時間` 列だけを使います。
+    - `日付` は `2025-01-06` / `2025/1/6` / `2025-1-6` のどれでも `2025-01-06` として扱います。
+    - `総勤務時間` は `8:30` のような `h:mm` 形式を 8.5 時間として扱います。空欄や読めない値は 0 時間です。
+    - 同じ日付の行が複数あれば合計します。
+- 日ごとの総勤務時間に `--time` の比率を掛けて (小数第 2 位で丸めて) 、 `--issues` の同じ順番の issue に登録します。
+- その issue にすでに時間が登録されている日と、 0 時間になる日はスキップします。
 
 ### 出力例
 
@@ -80,6 +101,8 @@ pipenv run python register_monthly_issues.py \
     --month '2025-01'
 ```
 
+register_monthly_issues.py は、題名が `<prefix> <month>` (例: `Project B の作業 2025-01`) で、開始日・期日がその月の初日・末日、担当者が自分の issue を、トラッカー ID 1 ・ステータス ID 1 で作成します。
+
 ### 出力例
 
 ```log
@@ -96,11 +119,26 @@ pipenv run python register_monthly_issues.py \
 2025-02-02 20:18:56,711 - INFO - 登録終わり。 Issue 確認する?: .../issues/747
 ```
 
+## Test
+
+pytest でテストします。
+Redmine への通信はすべてモックに置き換えているため、テストで Redmine へアクセスすることはありません。
+
+```bash
+# 初回だけ、 dev dependencies (pytest) も含めてインストールします。
+export PIPENV_VENV_IN_PROJECT=1; pipenv sync --dev
+
+pipenv run pytest
+```
+
+GitHub Actions (`.github/workflows/test.yml`) でも、 pull request と main への push のたびに同じテストを実行します。
+
 ## Memo
 
 ```bash
 export PIPENV_VENV_IN_PROJECT=1; pipenv install --python 3.11
 pipenv install python-redmine pandas
+pipenv install --dev pytest
 ```
 
 - Ruff
